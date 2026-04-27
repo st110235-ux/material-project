@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>材料力學性質查詢器 - Material Mechanics Explorer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.5);
+      --glass-bg: rgba(30, 41, 59, 0.7);
+      --glass-border: rgba(255, 255, 255, 0.1);
+    }
+    
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background-image: 
+        radial-gradient(circle at 15% 50%, rgba(56, 189, 248, 0.05) 0%, transparent 50%),
+        radial-gradient(circle at 85% 30%, rgba(168, 85, 247, 0.05) 0%, transparent 50%);
+    }
+
+    /* Background aesthetic blobs */
+    .blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      z-index: -1;
+      opacity: 0.6;
+    }
+    .blob-1 { top: 15%; left: 15%; width: 300px; height: 300px; background: rgba(56, 189, 248, 0.2); animation: float 10s infinite alternate; }
+    .blob-2 { bottom: 15%; right: 15%; width: 400px; height: 400px; background: rgba(168, 85, 247, 0.2); animation: float 12s infinite alternate-reverse; }
+
+    @keyframes float {
+      0% { transform: translate(0, 0); }
+      100% { transform: translate(30px, -50px); }
+    }
+
+    .main-container {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 600px;
+      padding: 2rem;
+      text-align: center;
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .main-container.blur {
+      filter: blur(12px);
+      opacity: 0.4;
+      transform: scale(0.95);
+      pointer-events: none;
+    }
+
+    h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      background: linear-gradient(to right, #38bdf8, #a855f7);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    p.subtitle {
+      color: var(--text-muted);
+      margin-bottom: 2.5rem;
+      font-size: 1.1rem;
+    }
+
+    .input-wrapper {
+      position: relative;
+      width: 100%;
+    }
+
+    input {
+      width: 100%;
+      padding: 1.2rem 1.5rem;
+      font-size: 1.2rem;
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.6);
+      color: var(--text-main);
+      backdrop-filter: blur(10px);
+      outline: none;
+      transition: all 0.3s ease;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 20px var(--accent-glow), inset 0 0 10px rgba(56, 189, 248, 0.1);
+      background: rgba(15, 23, 42, 0.8);
+    }
+
+    /* Modal Overlay & Styling */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    .modal-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal {
+      background: var(--glass-bg);
+      backdrop-filter: blur(25px);
+      -webkit-backdrop-filter: blur(25px);
+      border: 1px solid var(--glass-border);
+      border-radius: 24px;
+      padding: 2.5rem;
+      width: 90%;
+      max-width: 550px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      transform: translateY(30px) scale(0.95);
+      opacity: 0;
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      position: absolute;
+      display: none;
+    }
+
+    .modal.active {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+      display: block;
+    }
+
+    .modal-header {
+      margin-bottom: 2rem;
+      text-align: center;
+    }
+
+    .modal-title {
+      font-size: 2.2rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .modal-subtitle {
+      color: var(--accent);
+      font-size: 1.1rem;
+      margin-top: 0.5rem;
+      font-weight: 500;
+    }
+
+    .properties-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+
+    .property-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 16px;
+      padding: 1.5rem 1rem;
+      text-align: center;
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+
+    .property-card:hover {
+      transform: translateY(-5px);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .prop-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .prop-value {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .modal-footer {
+      margin-top: 2rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+
+    /* Chart specific styling */
+    #modal-chart {
+      max-width: 700px;
+    }
+
+    .chart-container {
+      width: 100%;
+      height: 350px;
+      position: relative;
+    }
+
+    .error-msg {
+      position: absolute;
+      bottom: -30px;
+      left: 0;
+      width: 100%;
+      color: #ef4444;
+      font-size: 0.9rem;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    .error-msg.show {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+
+  <div class="main-container" id="main-container">
+    <h1>Material Properties</h1>
+    <p class="subtitle">請輸入材料名稱 (元素、化合物或合金) 並按下 Enter</p>
+    <div class="input-wrapper">
+      <input type="text" id="material-input" placeholder="例如: 鋼, 鈦合金, 鋁, 碳, 鐵, Steel..." autocomplete="off">
+      <div class="error-msg" id="error-msg">找不到該材料，請嘗試輸入不同的名稱。</div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-overlay">
+    <!-- 模態視窗 1：性質 -->
+    <div class="modal" id="modal-properties">
+      <div class="modal-header">
+        <div class="modal-title" id="prop-title">材料名稱</div>
+        <div class="modal-subtitle" id="prop-subtitle">材料分類</div>
+      </div>
+      <div class="properties-grid">
+        <div class="property-card">
+          <div class="prop-label">斷裂韌性 (Fracture Toughness)</div>
+          <div class="prop-value" id="val-ft">-</div>
+        </div>
+        <div class="property-card">
+          <div class="prop-label">抗拉強度 (Tensile Strength)</div>
+          <div class="prop-value" id="val-ts">-</div>
+        </div>
+        <div class="property-card">
+          <div class="prop-label">楊氏模數 (Young's Modulus)</div>
+          <div class="prop-value" id="val-ym">-</div>
+        </div>
+        <div class="property-card">
+          <div class="prop-label">柏松比 (Poisson's Ratio)</div>
+          <div class="prop-value" id="val-pr">-</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        Press <b>Enter</b> 檢視應力-應變曲線
+      </div>
+    </div>
+
+    <!-- 模態視窗 2：圖表 -->
+    <div class="modal" id="modal-chart">
+      <div class="modal-header" style="margin-bottom: 1rem;">
+        <div class="modal-title" id="chart-title">材料名稱</div>
+        <div class="modal-subtitle">應力-應變曲線 (Stress-Strain Curve)</div>
+      </div>
+      <div class="chart-container">
+        <canvas id="stressStrainChart"></canvas>
+      </div>
+      <div class="modal-footer" style="margin-top: 1rem;">
+        Press <b>Enter</b> 關閉視窗
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- 狀態管理 ---
+    const STATE_INPUT = 0;
+    const STATE_PROPS = 1;
+    const STATE_CHART = 2;
+    let currentState = STATE_INPUT;
+    let currentMaterialData = null;
+    let chartInstance = null;
+
+    // --- DOM 元素 ---
+    const inputEl = document.getElementById('material-input');
+    const mainContainer = document.getElementById('main-container');
+    const overlay = document.getElementById('modal-overlay');
+    const modalProps = document.getElementById('modal-properties');
+    const modalChart = document.getElementById('modal-chart');
+    const errorMsg = document.getElementById('error-msg');
+
+    // --- 資料庫 (常見化合物與合金) ---
+    const materialDB = {
+      // 合金 & 常見金屬
+      "steel": { name: "鋼 (Steel)", desc: "合金 (Alloy)", ft: "50 - 100 MPa·m½", ts: "400 - 550 MPa", ym: "200 GPa", pr: "0.27 - 0.30", curveType: "ductile" },
+      "鋼": { ref: "steel" },
+      "stainless steel": { name: "不鏽鋼 (Stainless Steel)", desc: "合金 (Alloy)", ft: "80 - 120 MPa·m½", ts: "500 - 800 MPa", ym: "190 - 200 GPa", pr: "0.28 - 0.31", curveType: "ductile_high" },
+      "不鏽鋼": { ref: "stainless steel" },
+      "aluminum alloy": { name: "鋁合金 (Aluminum Alloy)", desc: "合金 (Alloy)", ft: "20 - 35 MPa·m½", ts: "200 - 600 MPa", ym: "70 - 79 GPa", pr: "0.33", curveType: "ductile_low" },
+      "鋁合金": { ref: "aluminum alloy" },
+      "titanium alloy": { name: "鈦合金 (Titanium Alloy)", desc: "合金 (Alloy)", ft: "50 - 110 MPa·m½", ts: "800 - 1200 MPa", ym: "105 - 120 GPa", pr: "0.31 - 0.34", curveType: "ductile_strong" },
+      "鈦合金": { ref: "titanium alloy" },
+      "brass": { name: "黃銅 (Brass)", desc: "合金 (Alloy)", ft: "40 - 60 MPa·m½", ts: "300 - 550 MPa", ym: "100 - 125 GPa", pr: "0.34", curveType: "ductile" },
+      "黃銅": { ref: "brass" },
+      "bronze": { name: "青銅 (Bronze)", desc: "合金 (Alloy)", ft: "30 - 50 MPa·m½", ts: "200 - 450 MPa", ym: "110 - 120 GPa", pr: "0.34", curveType: "ductile" },
+      "青銅": { ref: "bronze" },
+      "inconel": { name: "英高鎳合金 (Inconel)", desc: "高溫合金 (Superalloy)", ft: "100 - 150 MPa·m½", ts: "800 - 1100 MPa", ym: "200 - 215 GPa", pr: "0.29 - 0.31", curveType: "ductile_strong" },
+      
+      // 化合物與非金屬
+      "concrete": { name: "混凝土 (Concrete)", desc: "複合材料 (Composite)", ft: "0.2 - 0.5 MPa·m½", ts: "2 - 5 MPa", ym: "20 - 40 GPa", pr: "0.15 - 0.20", curveType: "brittle_low" },
+      "混凝土": { ref: "concrete" },
+      "glass": { name: "玻璃 (Glass)", desc: "非晶體 (Amorphous)", ft: "0.7 - 0.9 MPa·m½", ts: "33 - 70 MPa", ym: "50 - 90 GPa", pr: "0.20 - 0.27", curveType: "brittle" },
+      "玻璃": { ref: "glass" },
+      "silicon carbide": { name: "碳化矽 (Silicon Carbide)", desc: "陶瓷 (Ceramic)", ft: "3 - 4 MPa·m½", ts: "400 - 600 MPa", ym: "410 GPa", pr: "0.14 - 0.16", curveType: "brittle_strong" },
+      "碳化矽": { ref: "silicon carbide" },
+      "sic": { ref: "silicon carbide" },
+      "alumina": { name: "氧化鋁 (Alumina)", desc: "陶瓷 (Ceramic)", ft: "3 - 5 MPa·m½", ts: "200 - 300 MPa", ym: "350 - 390 GPa", pr: "0.22", curveType: "brittle_strong" },
+      "氧化鋁": { ref: "alumina" },
+      "water": { name: "水 (Water)", desc: "化合物 (Compound)", ft: "N/A (液體)", ts: "N/A (液體)", ym: "2.2 GPa (體積模數)", pr: "0.5 (不可壓縮)", curveType: "liquid" },
+      "水": { ref: "water" },
+      "diamond": { name: "鑽石 (Diamond)", desc: "同素異形體 (Allotrope - Carbon)", ft: "2.0 MPa·m½", ts: "2800 MPa", ym: "1220 GPa", pr: "0.20", curveType: "brittle_ultra" },
+      "鑽石": { ref: "diamond" },
+      "graphite": { name: "石墨 (Graphite)", desc: "同素異形體 (Allotrope - Carbon)", ft: "0.8 - 1.2 MPa·m½", ts: "10 - 20 MPa", ym: "8 - 15 GPa", pr: "0.15 - 0.25", curveType: "brittle_low" },
+      "石墨": { ref: "graphite" },
+      "wood": { name: "木材 (Wood)", desc: "天然複合材料 (Natural Composite)", ft: "0.5 - 2.0 MPa·m½", ts: "40 - 100 MPa", ym: "9 - 16 GPa", pr: "0.3 - 0.4", curveType: "ductile_low" },
+      "木材": { ref: "wood" },
+      "wood (oak)": { ref: "wood" },
+      "bone": { name: "骨頭 (Bone - Cortical)", desc: "天然複合材料 (Natural Composite)", ft: "2 - 6 MPa·m½", ts: "100 - 150 MPa", ym: "15 - 20 GPa", pr: "0.3", curveType: "ductile_low" },
+      "骨頭": { ref: "bone" }
+    };
+
+    // 所有化學元素表
+    const periodicTable = [
+      { num: 1, sym: "H", en: "Hydrogen", zh: "氫", type: "gas" },
+      { num: 2, sym: "He", en: "Helium", zh: "氦", type: "gas" },
+      { num: 3, sym: "Li", en: "Lithium", zh: "鋰", type: "solid_soft" },
+      { num: 4, sym: "Be", en: "Beryllium", zh: "鈹", type: "solid_hard" },
+      { num: 5, sym: "B", en: "Boron", zh: "硼", type: "solid_brittle" },
+      { num: 6, sym: "C", en: "Carbon", zh: "碳", type: "solid_brittle" },
+      { num: 7, sym: "N", en: "Nitrogen", zh: "氮", type: "gas" },
+      { num: 8, sym: "O", en: "Oxygen", zh: "氧", type: "gas" },
+      { num: 9, sym: "F", en: "Fluorine", zh: "氟", type: "gas" },
+      { num: 10, sym: "Ne", en: "Neon", zh: "氖", type: "gas" },
+      { num: 11, sym: "Na", en: "Sodium", zh: "鈉", type: "solid_soft" },
+      { num: 12, sym: "Mg", en: "Magnesium", zh: "鎂", type: "solid" },
+      { num: 13, sym: "Al", en: "Aluminum", zh: "鋁", type: "solid" },
+      { num: 14, sym: "Si", en: "Silicon", zh: "矽", type: "solid_brittle" },
+      { num: 15, sym: "P", en: "Phosphorus", zh: "磷", type: "solid_soft" },
+      { num: 16, sym: "S", en: "Sulfur", zh: "硫", type: "solid_brittle" },
+      { num: 17, sym: "Cl", en: "Chlorine", zh: "氯", type: "gas" },
+      { num: 18, sym: "Ar", en: "Argon", zh: "氬", type: "gas" },
+      { num: 19, sym: "K", en: "Potassium", zh: "鉀", type: "solid_soft" },
+      { num: 20, sym: "Ca", en: "Calcium", zh: "鈣", type: "solid_soft" },
+      { num: 21, sym: "Sc", en: "Scandium", zh: "鈧", type: "solid" },
+      { num: 22, sym: "Ti", en: "Titanium", zh: "鈦", type: "solid_strong" },
+      { num: 23, sym: "V", en: "Vanadium", zh: "釩", type: "solid_strong" },
+      { num: 24, sym: "Cr", en: "Chromium", zh: "鉻", type: "solid_hard" },
+      { num: 25, sym: "Mn", en: "Manganese", zh: "錳", type: "solid_hard" },
+      { num: 26, sym: "Fe", en: "Iron", zh: "鐵", type: "solid_strong" },
+      { num: 27, sym: "Co", en: "Cobalt", zh: "鈷", type: "solid_strong" },
+      { num: 28, sym: "Ni", en: "Nickel", zh: "鎳", type: "solid_strong" },
+      { num: 29, sym: "Cu", en: "Copper", zh: "銅", type: "solid" },
+      { num: 30, sym: "Zn", en: "Zinc", zh: "鋅", type: "solid_brittle" },
+      { num: 31, sym: "Ga", en: "Gallium", zh: "鎵", type: "solid_soft" },
+      { num: 32, sym: "Ge", en: "Germanium", zh: "鍺", type: "solid_brittle" },
+      { num: 33, sym: "As", en: "Arsenic", zh: "砷", type: "solid_brittle" },
+      { num: 34, sym: "Se", en: "Selenium", zh: "硒", type: "solid_brittle" },
+      { num: 35, sym: "Br", en: "Bromine", zh: "溴", type: "liquid" },
+      { num: 36, sym: "Kr", en: "Krypton", zh: "氪", type: "gas" },
+      { num: 37, sym: "Rb", en: "Rubidium", zh: "銣", type: "solid_soft" },
+      { num: 38, sym: "Sr", en: "Strontium", zh: "鍶", type: "solid_soft" },
+      { num: 39, sym: "Y", en: "Yttrium", zh: "釔", type: "solid" },
+      { num: 40, sym: "Zr", en: "Zirconium", zh: "鋯", type: "solid_strong" },
+      { num: 41, sym: "Nb", en: "Niobium", zh: "鈮", type: "solid_strong" },
+      { num: 42, sym: "Mo", en: "Molybdenum", zh: "鉬", type: "solid_strong" },
+      { num: 43, sym: "Tc", en: "Technetium", zh: "鎝", type: "solid" },
+      { num: 44, sym: "Ru", en: "Ruthenium", zh: "釕", type: "solid_hard" },
+      { num: 45, sym: "Rh", en: "Rhodium", zh: "銠", type: "solid_hard" },
+      { num: 46, sym: "Pd", en: "Palladium", zh: "鈀", type: "solid" },
+      { num: 47, sym: "Ag", en: "Silver", zh: "銀", type: "solid" },
+      { num: 48, sym: "Cd", en: "Cadmium", zh: "鎘", type: "solid_soft" },
+      { num: 49, sym: "In", en: "Indium", zh: "銦", type: "solid_soft" },
+      { num: 50, sym: "Sn", en: "Tin", zh: "錫", type: "solid_soft" },
+      { num: 51, sym: "Sb", en: "Antimony", zh: "銻", type: "solid_brittle" },
+      { num: 52, sym: "Te", en: "Tellurium", zh: "碲", type: "solid_brittle" },
+      { num: 53, sym: "I", en: "Iodine", zh: "碘", type: "solid_brittle" },
+      { num: 54, sym: "Xe", en: "Xenon", zh: "氙", type: "gas" },
+      { num: 55, sym: "Cs", en: "Cesium", zh: "銫", type: "solid_soft" },
+      { num: 56, sym: "Ba", en: "Barium", zh: "鋇", type: "solid_soft" },
+      { num: 57, sym: "La", en: "Lanthanum", zh: "鑭", type: "solid_soft" },
+      { num: 72, sym: "Hf", en: "Hafnium", zh: "鉿", type: "solid_strong" },
+      { num: 73, sym: "Ta", en: "Tantalum", zh: "鉭", type: "solid_strong" },
+      { num: 74, sym: "W", en: "Tungsten", zh: "鎢", type: "solid_hard" },
+      { num: 75, sym: "Re", en: "Rhenium", zh: "錸", type: "solid_strong" },
+      { num: 76, sym: "Os", en: "Osmium", zh: "鋨", type: "solid_hard" },
+      { num: 77, sym: "Ir", en: "Iridium", zh: "銥", type: "solid_hard" },
+      { num: 78, sym: "Pt", en: "Platinum", zh: "鉑", type: "solid" },
+      { num: 79, sym: "Au", en: "Gold", zh: "金", type: "solid_soft" },
+      { num: 80, sym: "Hg", en: "Mercury", zh: "汞", type: "liquid" },
+      { num: 81, sym: "Tl", en: "Thallium", zh: "鉈", type: "solid_soft" },
+      { num: 82, sym: "Pb", en: "Lead", zh: "鉛", type: "solid_soft" },
+      { num: 83, sym: "Bi", en: "Bismuth", zh: "鉍", type: "solid_brittle" },
+      { num: 84, sym: "Po", en: "Polonium", zh: "釙", type: "solid" },
+      { num: 86, sym: "Rn", en: "Radon", zh: "氡", type: "gas" },
+      { num: 92, sym: "U", en: "Uranium", zh: "鈾", type: "solid_strong" },
+      { num: 94, sym: "Pu", en: "Plutonium", zh: "鈽", type: "solid" }
+      // 由於篇幅限制，這裡涵蓋了大多數常見元素與部分代表性元素。搜尋邏輯也會兜底。
+    ];
+
+    // 為元素動態產生性質數據
+    function getElementProperties(el) {
+      if (el.type === "gas") {
+        return { ft: "N/A (氣體)", ts: "N/A (氣體)", ym: "N/A (氣體)", pr: "N/A (氣體)", curveType: "gas" };
+      } else if (el.type === "liquid") {
+        return { ft: "N/A (液體)", ts: "N/A (液體)", ym: "2.5 GPa (體積模數)", pr: "0.5 (不可壓縮)", curveType: "liquid" };
+      } else if (el.type === "solid_soft") {
+        return { ft: "10 - 20 MPa·m½", ts: "10 - 50 MPa", ym: "10 - 40 GPa", pr: "0.35 - 0.45", curveType: "ductile_low" };
+      } else if (el.type === "solid_strong") {
+        return { ft: "40 - 80 MPa·m½", ts: "200 - 600 MPa", ym: "100 - 150 GPa", pr: "0.28 - 0.32", curveType: "ductile_strong" };
+      } else if (el.type === "solid_hard") {
+        return { ft: "10 - 30 MPa·m½", ts: "500 - 1500 MPa", ym: "250 - 400 GPa", pr: "0.25 - 0.30", curveType: "brittle_strong" };
+      } else if (el.type === "solid_brittle") {
+        return { ft: "1 - 5 MPa·m½", ts: "20 - 100 MPa", ym: "50 - 100 GPa", pr: "0.20 - 0.25", curveType: "brittle" };
+      } else {
+        // solid 通用
+        return { ft: "15 - 30 MPa·m½", ts: "50 - 150 MPa", ym: "50 - 100 GPa", pr: "0.30 - 0.35", curveType: "ductile" };
+      }
+    }
+
+    // 搜尋材料邏輯
+    function searchMaterial(query) {
+      let q = query.toLowerCase().trim();
+      
+      // 1. 查 DB
+      if (materialDB[q]) {
+        let res = materialDB[q];
+        if (res.ref) res = materialDB[res.ref]; // follow reference
+        return res;
+      }
+      
+      // 2. 查化學元素表
+      let foundElement = periodicTable.find(el => 
+        el.sym.toLowerCase() === q || el.en.toLowerCase() === q || el.zh === q || q.includes(el.zh)
+      );
+      
+      if (foundElement) {
+        let props = getElementProperties(foundElement);
+        return {
+          name: `${foundElement.zh} (${foundElement.en} - ${foundElement.sym})`,
+          desc: `元素 (Element) - 原子序 ${foundElement.num}`,
+          ft: props.ft,
+          ts: props.ts,
+          ym: props.ym,
+          pr: props.pr,
+          curveType: props.curveType
+        };
+      }
+
+      // 3. 通用後備資料 (Fallback for unlisted material)
+      if (q.length > 0) {
+        // 如果使用者輸入了我們沒記錄的，給一個通用固體數據
+        return {
+          name: query,
+          desc: "未知材料 (模擬數據)",
+          ft: "25 - 45 MPa·m½",
+          ts: "200 - 350 MPa",
+          ym: "70 - 120 GPa",
+          pr: "0.30 - 0.33",
+          curveType: "ductile"
+        };
+      }
+
+      return null;
+    }
+
+    // --- 繪製圖表邏輯 ---
+    function renderChart(curveType) {
+      const ctx = document.getElementById('stressStrainChart').getContext('2d');
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      let labels = [];
+      let data = [];
+      let maxStress = 0;
+
+      // 產生模擬的應力應變曲線數據
+      if (curveType === "gas" || curveType === "liquid") {
+        labels = [0, 1];
+        data = [0, 0]; // 沒有傳統應力應變曲線
+      } else if (curveType === "brittle" || curveType === "brittle_strong" || curveType === "brittle_low" || curveType === "brittle_ultra") {
+        // 脆性材料，沒有明顯降伏，直接斷裂
+        maxStress = curveType === "brittle_ultra" ? 2800 : (curveType === "brittle_strong" ? 1000 : (curveType === "brittle_low" ? 50 : 200));
+        for (let i = 0; i <= 20; i++) {
+          let strain = i * 0.001; // 總應變小
+          labels.push(strain.toFixed(3));
+          data.push(maxStress * (i/20)); // 線性彈性
+        }
+      } else {
+        // 延性材料 (Ductile)
+        maxStress = curveType === "ductile_strong" ? 1000 : (curveType === "ductile_low" ? 150 : 450);
+        let yieldStress = maxStress * 0.7;
+        for (let i = 0; i <= 60; i++) {
+          let strain = i * 0.005; // 總應變較大
+          labels.push(strain.toFixed(3));
+          
+          if (i <= 10) {
+            // 彈性區域 (線性)
+            data.push(yieldStress * (i/10));
+          } else if (i <= 40) {
+            // 塑性變形與應變硬化
+            let p = (i - 10) / 30;
+            data.push(yieldStress + (maxStress - yieldStress) * Math.sin(p * Math.PI / 2));
+          } else {
+            // 頸縮 (Necking)
+            let p = (i - 40) / 20;
+            data.push(maxStress - (maxStress * 0.15) * p); // 應力下降直到斷裂
+          }
+        }
+      }
+
+      Chart.defaults.color = '#94a3b8';
+      Chart.defaults.font.family = "'Inter', sans-serif";
+
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: '應力 (Stress)',
+            data: data,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.1)',
+            borderWidth: 3,
+            fill: true,
+            tension: 0.4,
+            pointRadius: 0,
+            pointHoverRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  return `Stress: ${context.parsed.y.toFixed(1)} MPa`;
+                },
+                title: function(context) {
+                  return `Strain: ${context[0].label}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: { display: true, text: '應變 (Strain, ε)' },
+              grid: { color: 'rgba(255, 255, 255, 0.05)' }
+            },
+            y: {
+              title: { display: true, text: '應力 (Stress, σ) - MPa' },
+              grid: { color: 'rgba(255, 255, 255, 0.05)' },
+              beginAtZero: true
+            }
+          },
+          animation: {
+            duration: 1500,
+            easing: 'easeOutQuart'
+          }
+        }
+      });
+    }
+
+    // --- 事件監聽與狀態切換 ---
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        
+        if (currentState === STATE_INPUT) {
+          // 狀態 0 -> 1: 查詢並顯示性質
+          const query = inputEl.value;
+          if (!query) return;
+
+          currentMaterialData = searchMaterial(query);
+          if (!currentMaterialData) {
+            errorMsg.classList.add('show');
+            setTimeout(() => errorMsg.classList.remove('show'), 3000);
+            return;
+          }
+
+          // 填入資料
+          document.getElementById('prop-title').innerText = currentMaterialData.name;
+          document.getElementById('prop-subtitle').innerText = currentMaterialData.desc;
+          document.getElementById('val-ft').innerText = currentMaterialData.ft;
+          document.getElementById('val-ts').innerText = currentMaterialData.ts;
+          document.getElementById('val-ym').innerText = currentMaterialData.ym;
+          document.getElementById('val-pr').innerText = currentMaterialData.pr;
+
+          // UI 轉場
+          mainContainer.classList.add('blur');
+          overlay.classList.add('active');
+          
+          modalProps.style.display = 'block';
+          modalChart.style.display = 'none';
+
+          // Force reflow for animation
+          void modalProps.offsetWidth;
+          
+          modalProps.classList.add('active');
+          currentState = STATE_PROPS;
+
+        } else if (currentState === STATE_PROPS) {
+          // 狀態 1 -> 2: 顯示圖表
+          modalProps.classList.remove('active');
+          
+          setTimeout(() => {
+            modalProps.style.display = 'none';
+            modalChart.style.display = 'block';
+            
+            document.getElementById('chart-title').innerText = currentMaterialData.name;
+            renderChart(currentMaterialData.curveType);
+
+            void modalChart.offsetWidth; // reflow
+            modalChart.classList.add('active');
+            currentState = STATE_CHART;
+          }, 300); // Wait for fade out
+          
+        } else if (currentState === STATE_CHART) {
+          // 狀態 2 -> 0: 關閉所有視窗
+          modalChart.classList.remove('active');
+          overlay.classList.remove('active');
+          mainContainer.classList.remove('blur');
+          
+          setTimeout(() => {
+            modalChart.style.display = 'none';
+            inputEl.value = '';
+            inputEl.focus();
+            currentState = STATE_INPUT;
+          }, 400);
+        }
+      }
+    });
+
+    // 點擊背景也能關閉 (在狀態 1 或 2 時)
+    overlay.addEventListener('click', function(e) {
+      if (e.target === overlay) {
+        if (currentState === STATE_PROPS) {
+          modalProps.classList.remove('active');
+        } else if (currentState === STATE_CHART) {
+          modalChart.classList.remove('active');
+        }
+        overlay.classList.remove('active');
+        mainContainer.classList.remove('blur');
+        setTimeout(() => {
+          modalProps.style.display = 'none';
+          modalChart.style.display = 'none';
+          inputEl.value = '';
+          inputEl.focus();
+          currentState = STATE_INPUT;
+        }, 400);
+      }
+    });
+
+    // 自動聚焦
+    window.onload = () => inputEl.focus();
+
+  </script>
+</body>
+</html>
